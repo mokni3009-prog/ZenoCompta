@@ -1,0 +1,52 @@
+name: Build Windows Installer
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Install Tauri CLI
+        run: npm install -g @tauri-apps/cli@^2
+      - name: Generate icons
+        run: tauri icon app-icon.png
+      - name: Build NSIS installer
+        run: tauri build --bundles nsis
+      - name: Smoke test binary exists
+        shell: pwsh
+        run: |
+          $exe = Get-ChildItem -Recurse src-tauri/target/release -Filter "zeno-compta.exe" | Select-Object -First 1
+          if (-not $exe) { throw "binary not found" }
+          Write-Host "binary: $($exe.FullName) $($exe.Length) bytes"
+      - name: Package release assets with SHA-256
+        shell: pwsh
+        run: |
+          $setup = Get-ChildItem -Recurse src-tauri/target/release/bundle/nsis -Filter "*.exe" | Select-Object -First 1
+          if (-not $setup) { throw "installer not found" }
+          $version = (Get-Content src-tauri/tauri.conf.json | ConvertFrom-Json).version
+          $name = "ZenoCompta-v$version-setup.exe"
+          Copy-Item $setup.FullName $name
+          $hash = (Get-FileHash $name -Algorithm SHA256).Hash.ToLower()
+          "$hash  $name" | Out-File -Encoding ascii "$name.sha256"
+          Write-Host "installer=$name size=$((Get-Item $name).Length) sha256=$hash"
+          "VERSION=$version" | Out-File -Append $env:GITHUB_ENV
+          "ASSET=$name" | Out-File -Append $env:GITHUB_ENV
+      - name: Publish release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $tag = "v$env:VERSION"
+          gh release view $tag *> $null
+          if ($LASTEXITCODE -ne 0) {
+            gh release create $tag --title "Zeno Compta $tag" --notes "Zeno Compta $tag - Windows 10 installer (setup wizard, desktop shortcut, Start menu, uninstall from Windows Settings). Auto-update from GitHub Releases with SHA-256 verification; local database untouched."
+          }
+          gh release upload $tag $env:ASSET "$env:ASSET.sha256" --clobber

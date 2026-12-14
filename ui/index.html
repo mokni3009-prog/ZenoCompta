@@ -1,0 +1,264 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl"><head><meta charset="utf-8"><title>Zeno Compta</title>
+<style>
+:root{--bg:#0b1220;--panel:#111a2e;--panel2:#16223c;--text:#eef2f8;--muted:#93a3bd;--gold:#e8b94a;--cyan:#37c8e8;--green:#3ecf8e;--red:#ff6b6b;--border:#223354}
+body.light{--bg:#f4f6fb;--panel:#ffffff;--panel2:#eef2f9;--text:#14203a;--muted:#5b6b87;--border:#d7e0ef}
+*{box-sizing:border-box;font-family:"Segoe UI",Tahoma,Arial,sans-serif}
+body{margin:0;background:var(--bg);color:var(--text);display:flex;min-height:100vh}
+aside{width:230px;background:linear-gradient(180deg,#0d1730,#0a2a3a);color:#eef2f8;padding:18px 12px;display:flex;flex-direction:column;gap:4px;position:sticky;top:0;height:100vh}
+body.light aside{background:linear-gradient(180deg,#12264d,#0d3a4d)}
+.logo{font-size:24px;font-weight:800;padding:6px 10px 2px}.logo span{background:linear-gradient(90deg,var(--gold),var(--cyan));-webkit-background-clip:text;background-clip:text;color:transparent}
+.sub{color:#93a3bd;font-size:12px;padding:0 10px 16px}
+nav button{display:block;width:100%;text-align:start;background:none;border:0;color:#c9d6ee;padding:11px 12px;border-radius:10px;font-size:15px;cursor:pointer}
+nav button.active{background:linear-gradient(90deg,rgba(232,185,74,.25),rgba(55,200,232,.25));color:#fff;font-weight:700}
+main{flex:1;padding:22px 26px;max-width:1200px}
+header{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
+h1{font-size:24px;margin:0}.muted{color:var(--muted);font-size:13px}
+.toolbar{display:flex;gap:8px;flex-wrap:wrap}
+button.btn,select,input{background:var(--panel2);color:var(--text);border:1px solid var(--border);border-radius:9px;padding:8px 12px;font-size:14px}
+button.btn{cursor:pointer}button.primary{background:linear-gradient(90deg,var(--gold),var(--cyan));color:#0b1220;font-weight:700;border:0}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:14px;margin:18px 0}
+.card{background:var(--panel);border:1px solid var(--border);border-radius:16px;padding:16px}
+.card .v{font-size:26px;font-weight:800;margin-top:6px}.pos{color:var(--green)}.neg{color:var(--red)}
+.panel{background:var(--panel);border:1px solid var(--border);border-radius:16px;padding:16px;margin:14px 0}
+table{width:100%;border-collapse:collapse;font-size:14px}th,td{padding:9px 8px;border-bottom:1px solid var(--border);text-align:start}
+th{color:var(--muted);font-weight:600}.badge{padding:2px 9px;border-radius:20px;font-size:12px;background:var(--panel2);border:1px solid var(--border)}
+.badge.paid{color:var(--green)}.badge.overdue{color:var(--red)}.badge.unpaid{color:var(--gold)}
+.bars{display:flex;align-items:flex-end;gap:10px;height:140px;padding-top:10px}
+.bar{flex:1;display:flex;flex-direction:column;align-items:center;gap:6px;font-size:11px;color:var(--muted)}
+.bar i{display:block;width:70%;border-radius:6px 6px 0 0;background:linear-gradient(180deg,var(--cyan),var(--gold));min-height:3px}
+.modal{position:fixed;inset:0;background:rgba(0,0,0,.55);display:none;align-items:center;justify-content:center;z-index:9}
+.modal.open{display:flex}.box{background:var(--panel);border:1px solid var(--border);border-radius:18px;padding:22px;width:min(480px,92vw);max-height:90vh;overflow:auto}
+.box label{display:block;font-size:13px;color:var(--muted);margin:12px 0 4px}.box input,.box select{width:100%}
+.row{display:flex;gap:10px;margin-top:18px}.row button{flex:1;padding:11px}
+#toast{position:fixed;bottom:22px;inset-inline-start:22px;background:var(--panel2);border:1px solid var(--border);padding:12px 16px;border-radius:12px;display:none;z-index:20}
+#lock{position:fixed;inset:0;background:var(--bg);display:none;align-items:center;justify-content:center;z-index:30}
+.empty{color:var(--muted);padding:22px;text-align:center}
+a{color:var(--cyan)}
+</style></head><body>
+<aside><div class="logo">Zeno <span>Compta</span></div><div class="sub" id="ver"></div><nav id="nav"></nav>
+<div style="margin-top:auto" class="sub" id="syncinfo"></div></aside>
+<main>
+<header><div><h1 id="title"></h1><div class="muted" id="subtitle"></div></div>
+<div class="toolbar">
+<select id="lang"><option value="ar">العربية</option><option value="fr">Français</option></select>
+<select id="cur"><option value="TND">دينار TND</option><option value="USD">Dollar USD</option></select>
+<button class="btn" id="theme"></button>
+<button class="btn" id="syncbtn"></button>
+<button class="btn primary" id="addbtn"></button>
+</div></header>
+<section id="view"></section>
+</main>
+<div class="modal" id="modal"><div class="box"><h2 id="mtitle" style="margin:0"></h2><form id="mform"></form>
+<div class="row"><button class="btn" id="mcancel" type="button"></button><button class="btn primary" id="msave" type="button"></button></div></div></div>
+<div id="lock"><div class="box"><h2>Zeno Compta 🔒</h2><label id="locklabel"></label>
+<input type="password" id="lockpass"><div class="row"><button class="btn primary" id="unlock"></button></div></div></div>
+<div id="toast"></div>
+<script>
+const invoke = window.__TAURI__.core.invoke;
+const T = {
+ar:{dash:"لوحة القيادة",income:"المداخيل",expenses:"المصاريف",invoices:"الفواتير",bank:"البنك والمحافظ",taxes:"الضرائب",reports:"التقارير",settings:"الإعدادات",
+add:"＋ إضافة",sync:"↻ تحديث الأرقام",dark:"🌙 ليلي",light:"☀️ نهاري",totalIncome:"مجموع المداخيل",totalExp:"مجموع المصاريف",net:"الصافي",pending:"يستنى السحب / الدفع",
+pro:"مهنية",personal:"شخصية",issued:"صادرة للحرفاء",received:"واردة (ماء/كهرباء/أنترنات/كراء)",paid:"مخلصة",unpaid:"ما تخلصتش",overdue:"فات وقتها",
+date:"التاريخ",source:"المصدر",category:"الصنف",amount:"المبلغ",note:"ملاحظة",party:"الحريف / المزوّد",number:"الرقم",due:"الاستحقاق",status:"الحالة",actions:"إجراءات",
+del:"حذف",markPaid:"خلّص",empty:"ما فما شيء لتوة — زيد أول عملية",save:"حفظ",cancel:"إلغاء",name:"الاسم",type:"النوع",currency:"العملة",opening:"الرصيد الافتتاحي",
+balance:"الرصيد",account:"الحساب",kind:"النوع",scope:"المجال",attach:"مرفق (صورة/PDF)",deadline:"الموعد",year:"السنة",
+rate:"سعر الصرف: 1 دولار = ؟ دينار",syncUrl:"رابط ملف أرقام Monetag/Whop",dbPath:"قاعدة البيانات على البيسي",backup:"نسخة احتياطية مشفرة",restore:"استرجاع نسخة",
+lock:"قفل بكلمة سر",setLock:"ضبط / تغيير كلمة السر",removeLock:"حذف القفل",password:"كلمة السر",unlock:"افتح",wrong:"كلمة سر غالطة",
+update:"التحديث التلقائي",checkUpdate:"فحص تحديث",exportCsv:"تصدير CSV",importCsv:"استيراد كشف CSV",monthly:"المداخيل والمصاريف بالشهر",
+reminders:"تنبيهات الاستحقاق القريبة",service:"أرقام الخدمة (Monetag/Whop)",lastSync:"آخر تحديث أرقام",never:"ما صارش لتوة",
+taxNote:"حساب تقديري ومواعيد ووثائق — ما يعوّضش محاسب في التصريح الرسمي.",confirmDel:"متأكد تحذف؟",saved:"تسجل ✓",synced:"تحدثت الأرقام ✓",
+offline:"بلا أنترنات يخدم عادي بآخر أرقام. البيانات الشخصية ما تخرجش من البيسي.",upToDate:"النسخة آخر نسخة ✓",newVer:"فما نسخة جديدة",installNow:"حدّث توة",
+bankNote:"بلا كلمات سر بنكية: الحركات يدويًا ولا باستيراد كشف CSV (date,description,amount,currency)."},
+fr:{dash:"Tableau de bord",income:"Revenus",expenses:"Dépenses",invoices:"Factures",bank:"Banque et portefeuilles",taxes:"Impôts",reports:"Rapports",settings:"Paramètres",
+add:"＋ Ajouter",sync:"↻ Synchroniser",dark:"🌙 Sombre",light:"☀️ Clair",totalIncome:"Total revenus",totalExp:"Total dépenses",net:"Net",pending:"En attente",
+pro:"Professionnel",personal:"Personnel",issued:"Émises (clients)",received:"Reçues (eau/électricité/internet/loyer)",paid:"Payée",unpaid:"Impayée",overdue:"En retard",
+date:"Date",source:"Source",category:"Catégorie",amount:"Montant",note:"Note",party:"Client / Fournisseur",number:"Numéro",due:"Échéance",status:"Statut",actions:"Actions",
+del:"Supprimer",markPaid:"Payer",empty:"Rien pour le moment — ajoutez la première opération",save:"Enregistrer",cancel:"Annuler",name:"Nom",type:"Type",currency:"Devise",opening:"Solde initial",
+balance:"Solde",account:"Compte",kind:"Type",scope:"Domaine",attach:"Pièce jointe (image/PDF)",deadline:"Échéance",year:"Année",
+rate:"Taux: 1 USD = ? TND",syncUrl:"URL du fichier Monetag/Whop",dbPath:"Base de données sur le PC",backup:"Sauvegarde chiffrée",restore:"Restaurer",
+lock:"Verrouillage par mot de passe",setLock:"Définir / changer",removeLock:"Retirer le verrou",password:"Mot de passe",unlock:"Ouvrir",wrong:"Mot de passe incorrect",
+update:"Mise à jour automatique",checkUpdate:"Vérifier",exportCsv:"Exporter CSV",importCsv:"Importer relevé CSV",monthly:"Revenus et dépenses par mois",
+reminders:"Échéances proches",service:"Chiffres du service (Monetag/Whop)",lastSync:"Dernière synchro",never:"jamais",
+taxNote:"Estimation, échéances et documents — ne remplace pas un comptable pour la déclaration officielle.",confirmDel:"Supprimer ?",saved:"Enregistré ✓",synced:"Synchronisé ✓",
+offline:"Fonctionne hors ligne. Les données personnelles ne quittent jamais le PC.",upToDate:"Version à jour ✓",newVer:"Nouvelle version",installNow:"Mettre à jour",
+bankNote:"Sans mots de passe bancaires : saisie manuelle ou import CSV (date,description,amount,currency)."}};
+let S=null, screen="dash", lang="ar", theme="dark", displayCur="TND", invTab="issued", expTab="pro";
+const t=k=>T[lang][k]||k;
+const factor=c=>c==="TND"?1000:100;
+const rate=()=>parseFloat(S.settings.rate_usd_tnd||"3.1")||3.1;
+function conv(minor,cur){ let v=minor/factor(cur); if(cur===displayCur) return v; return cur==="USD"? v*rate() : v/rate(); }
+function fmt(minor,cur){ return conv(minor,cur).toLocaleString(lang==="ar"?"ar-TN":"fr-FR",{minimumFractionDigits:2,maximumFractionDigits:displayCur==="TND"?3:2})+" "+(displayCur==="TND"?"د.ت":"$"); }
+function toast(m){const e=document.getElementById("toast");e.textContent=m;e.style.display="block";setTimeout(()=>e.style.display="none",3500);}
+async function load(){ S=await invoke("get_state"); lang=S.settings.lang||"ar"; theme=S.settings.theme||"dark"; displayCur=S.settings.currency||"TND";
+ document.getElementById("lang").value=lang; document.getElementById("cur").value=displayCur; applyTheme(); render(); }
+function applyTheme(){ document.body.classList.toggle("light",theme==="light"); document.documentElement.lang=lang; document.documentElement.dir=lang==="ar"?"rtl":"ltr";
+ document.getElementById("theme").textContent=theme==="dark"?t("light"):t("dark"); }
+const screens=["dash","income","expenses","invoices","bank","taxes","reports","settings"];
+function render(){ applyTheme();
+ document.getElementById("ver").textContent="v"+S.version;
+ document.getElementById("syncbtn").textContent=t("sync"); document.getElementById("addbtn").textContent=t("add");
+ document.getElementById("syncinfo").textContent=t("lastSync")+": "+(S.settings.last_sync||t("never"));
+ const nav=document.getElementById("nav"); nav.innerHTML="";
+ screens.forEach(s=>{const b=document.createElement("button");b.textContent=t(s);b.className=s===screen?"active":"";b.onclick=()=>{screen=s;render();};nav.appendChild(b);});
+ document.getElementById("title").textContent=t(screen);
+ document.getElementById("subtitle").textContent=screen==="dash"?t("offline"):screen==="taxes"?t("taxNote"):screen==="bank"?t("bankNote"):"";
+ document.getElementById("addbtn").style.display=["settings","reports"].includes(screen)?"none":"";
+ ({dash:vDash,income:()=>vTx("income"),expenses:vExp,invoices:vInv,bank:vBank,taxes:vTax,reports:vReports,settings:vSettings}[screen])();
+}
+function totals(){ let inc=0,exp=0,pend=0;
+ S.transactions.forEach(x=>{const v=conv(x.amount_minor,x.currency); if(x.kind==="income")inc+=v; else exp+=v; if(x.pending)pend+=v;});
+ S.service_earnings.forEach(x=>{inc+=conv(x.amount_minor,x.currency);});
+ S.invoices.filter(i=>i.status!=="paid").forEach(i=>{pend+=conv(i.amount_minor-i.paid_minor,i.currency);});
+ return {inc,exp,net:inc-exp,pend}; }
+function money(v){return v.toLocaleString(lang==="ar"?"ar-TN":"fr-FR",{minimumFractionDigits:2,maximumFractionDigits:2})+" "+(displayCur==="TND"?"د.ت":"$");}
+function vDash(){ const Tt=totals();
+ const months={}; S.transactions.forEach(x=>{const m=(x.date||"").slice(0,7); if(!m)return; months[m]=months[m]||{i:0,e:0}; const v=conv(x.amount_minor,x.currency); x.kind==="income"?months[m].i+=v:months[m].e+=v;});
+ const keys=Object.keys(months).sort().slice(-6); const max=Math.max(1,...keys.map(k=>Math.max(months[k].i,months[k].e)));
+ const soon=S.invoices.filter(i=>i.status!=="paid").sort((a,b)=>(a.due_date||"").localeCompare(b.due_date||"")).slice(0,5);
+ const svc={}; S.service_earnings.forEach(x=>{svc[x.source]=(svc[x.source]||0)+conv(x.amount_minor,x.currency);});
+ document.getElementById("view").innerHTML=`
+ <div class="cards">
+  <div class="card"><div class="muted">${t("totalIncome")}</div><div class="v pos">${money(Tt.inc)}</div></div>
+  <div class="card"><div class="muted">${t("totalExp")}</div><div class="v neg">${money(Tt.exp)}</div></div>
+  <div class="card"><div class="muted">${t("net")}</div><div class="v ${Tt.net>=0?"pos":"neg"}">${money(Tt.net)}</div></div>
+  <div class="card"><div class="muted">${t("pending")}</div><div class="v">${money(Tt.pend)}</div></div></div>
+ <div class="panel"><b>${t("monthly")}</b><div class="bars">${keys.length?keys.map(k=>`<div class="bar"><i style="height:${Math.max(3,months[k].i/max*110)}px"></i><i style="height:${Math.max(3,months[k].e/max*110)}px;opacity:.45"></i><span>${k}</span></div>`).join(""):`<div class="empty">${t("empty")}</div>`}</div></div>
+ <div class="panel"><b>${t("service")}</b>${Object.keys(svc).length?`<table>${Object.entries(svc).map(([k,v])=>`<tr><td>${k}</td><td>${money(v)}</td></tr>`).join("")}</table>`:`<div class="empty">${t("empty")}</div>`}</div>
+ <div class="panel"><b>${t("reminders")}</b>${soon.length?`<table><tr><th>${t("party")}</th><th>${t("due")}</th><th>${t("amount")}</th><th>${t("status")}</th></tr>${soon.map(i=>`<tr><td>${i.party}</td><td>${i.due_date||""}</td><td>${fmt(i.amount_minor-i.paid_minor,i.currency)}</td><td>${badge(i)}</td></tr>`).join("")}</table>`:`<div class="empty">${t("empty")}</div>`}</div>`;
+}
+function badge(i){ const over=i.status!=="paid"&&i.due_date&&i.due_date<new Date().toISOString().slice(0,10);
+ const s=i.status==="paid"?"paid":over?"overdue":"unpaid"; return `<span class="badge ${s}">${t(s)}</span>`; }
+function txTable(list){ if(!list.length) return `<div class="empty">${t("empty")}</div>`;
+ return `<table><tr><th>${t("date")}</th><th>${t("source")}</th><th>${t("category")}</th><th>${t("scope")}</th><th>${t("amount")}</th><th>${t("note")}</th><th></th></tr>
+ ${list.map(x=>`<tr><td>${x.date}</td><td>${x.source||""}</td><td>${x.category||""}</td><td>${t(x.scope)}</td><td class="${x.kind==="income"?"pos":"neg"}">${x.kind==="income"?"+":"−"} ${fmt(x.amount_minor,x.currency)}</td><td>${x.note||""}</td>
+ <td><button class="btn" onclick="delRec('transactions',${x.id})">${t("del")}</button></td></tr>`).join("")}</table>`; }
+function vTx(kind){ document.getElementById("view").innerHTML=`<div class="panel">${txTable(S.transactions.filter(x=>x.kind===kind))}</div>`; }
+function vExp(){ document.getElementById("view").innerHTML=`
+ <div class="toolbar" style="margin:14px 0"><button class="btn ${expTab==="pro"?"primary":""}" onclick="expTab='pro';render()">${t("pro")}</button>
+ <button class="btn ${expTab==="personal"?"primary":""}" onclick="expTab='personal';render()">${t("personal")}</button></div>
+ <div class="panel">${txTable(S.transactions.filter(x=>x.kind==="expense"&&x.scope===expTab))}</div>`; }
+function vInv(){ const list=S.invoices.filter(i=>i.direction===invTab);
+ document.getElementById("view").innerHTML=`
+ <div class="toolbar" style="margin:14px 0"><button class="btn ${invTab==="issued"?"primary":""}" onclick="invTab='issued';render()">${t("issued")}</button>
+ <button class="btn ${invTab==="received"?"primary":""}" onclick="invTab='received';render()">${t("received")}</button></div>
+ <div class="panel">${list.length?`<table><tr><th>${t("party")}</th><th>${t("number")}</th><th>${t("category")}</th><th>${t("due")}</th><th>${t("amount")}</th><th>${t("status")}</th><th>${t("attach")}</th><th></th></tr>
+ ${list.map(i=>`<tr><td>${i.party}</td><td>${i.number||""}</td><td>${i.category||""}</td><td>${i.due_date||""}</td><td>${fmt(i.amount_minor,i.currency)}</td><td>${badge(i)}</td><td>${i.attachment||""}</td>
+ <td>${i.status!=="paid"?`<button class="btn" onclick="markPaid(${i.id},${i.amount_minor})">${t("markPaid")}</button>`:""} <button class="btn" onclick="delRec('invoices',${i.id})">${t("del")}</button></td></tr>`).join("")}</table>`:`<div class="empty">${t("empty")}</div>`}</div>`; }
+function vBank(){ const bal=a=>{let v=a.opening_minor; S.transactions.filter(x=>x.account_id===a.id).forEach(x=>{const m=x.currency===a.currency?x.amount_minor:Math.round(conv(x.amount_minor,x.currency)/(displayCur===a.currency?1:(a.currency==="USD"?1/rate():rate()))*factor(a.currency)); v+=x.kind==="income"?m:-m;}); return v;};
+ document.getElementById("view").innerHTML=`<div class="panel">${S.accounts.length?`<table><tr><th>${t("name")}</th><th>${t("type")}</th><th>${t("currency")}</th><th>${t("balance")}</th><th></th></tr>
+ ${S.accounts.map(a=>`<tr><td>${a.name}</td><td>${a.type}</td><td>${a.currency}</td><td>${fmt(bal(a),a.currency)}</td>
+ <td><label class="btn">${t("importCsv")}<input type="file" accept=".csv" style="display:none" onchange="importCsv(this,${a.id})"></label>
+ <button class="btn" onclick="delRec('accounts',${a.id})">${t("del")}</button></td></tr>`).join("")}</table>`:`<div class="empty">${t("empty")}</div>`}</div>`; }
+function vTax(){ document.getElementById("view").innerHTML=`<div class="panel">${S.taxes.length?`<table><tr><th>${t("name")}</th><th>${t("year")}</th><th>${t("deadline")}</th><th>${t("amount")}</th><th>${t("status")}</th><th>${t("attach")}</th><th></th></tr>
+ ${S.taxes.map(x=>`<tr><td>${x.name}</td><td>${x.year||""}</td><td>${x.deadline||""}</td><td>${fmt(x.amount_minor,x.currency)}</td><td>${badge({status:x.status,due_date:x.deadline})}</td><td>${x.attachment||""}</td>
+ <td>${x.status!=="paid"?`<button class="btn" onclick="markTaxPaid(${x.id},${x.amount_minor})">${t("markPaid")}</button>`:""} <button class="btn" onclick="delRec('taxes',${x.id})">${t("del")}</button></td></tr>`).join("")}</table>`:`<div class="empty">${t("empty")}</div>`}</div>`; }
+function vReports(){ const Tt=totals(); const byCat={};
+ S.transactions.forEach(x=>{const k=x.kind+" / "+(x.category||"-"); byCat[k]=(byCat[k]||0)+conv(x.amount_minor,x.currency);});
+ document.getElementById("view").innerHTML=`<div class="cards">
+ <div class="card"><div class="muted">${t("totalIncome")}</div><div class="v pos">${money(Tt.inc)}</div></div>
+ <div class="card"><div class="muted">${t("totalExp")}</div><div class="v neg">${money(Tt.exp)}</div></div>
+ <div class="card"><div class="muted">${t("net")}</div><div class="v">${money(Tt.net)}</div></div></div>
+ <div class="panel"><table>${Object.entries(byCat).map(([k,v])=>`<tr><td>${k}</td><td>${money(v)}</td></tr>`).join("")||`<tr><td class="empty">${t("empty")}</td></tr>`}</table>
+ <div class="row"><button class="btn primary" onclick="exportCsv()">${t("exportCsv")}</button></div></div>`; }
+function vSettings(){ document.getElementById("view").innerHTML=`
+ <div class="panel"><b>${t("rate")}</b><div class="row"><input id="rate" type="number" step="0.001" value="${rate()}">
+ <button class="btn primary" onclick="saveSetting('rate_usd_tnd',document.getElementById('rate').value)">${t("save")}</button></div></div>
+ <div class="panel"><b>${t("syncUrl")}</b><div class="row"><input id="syncurl" style="flex:3" value="${S.settings.sync_url||"https://raw.githubusercontent.com/mokni3009-prog/ZenoProfits/main/data.json"}">
+ <button class="btn primary" onclick="saveSetting('sync_url',document.getElementById('syncurl').value)">${t("save")}</button></div>
+ <div class="muted">${t("lastSync")}: ${S.settings.last_sync||t("never")}</div></div>
+ <div class="panel"><b>${t("dbPath")}</b><div class="muted" dir="ltr" style="text-align:start">${S.db_path}</div>
+ <div class="muted">${t("offline")}</div></div>
+ <div class="panel"><b>${t("backup")} / ${t("restore")}</b>
+ <label>${t("password")}</label><input type="password" id="bkpass" style="width:100%">
+ <div class="row"><button class="btn" onclick="backup()">${t("backup")}</button><button class="btn" onclick="restore()">${t("restore")}</button></div></div>
+ <div class="panel"><b>${t("lock")}</b><label>${t("password")}</label><input type="password" id="lockset" style="width:100%">
+ <div class="row"><button class="btn" onclick="setLock()">${t("setLock")}</button><button class="btn" onclick="removeLock()">${t("removeLock")}</button></div></div>
+ <div class="panel"><b>${t("update")}</b> <span class="muted">v${S.version}</span>
+ <div class="row"><button class="btn primary" onclick="checkUpdate(true)">${t("checkUpdate")}</button></div><div id="upd" class="muted"></div></div>`; }
+async function saveSetting(k,v){ await invoke("set_setting",{k,v:String(v)}); toast(t("saved")); load(); }
+async function delRec(table,id){ if(!confirm(t("confirmDel")))return; await invoke("delete_record",{table,id}); load(); }
+async function markPaid(id,amount){ await invoke("update_record",{table:"invoices",id,data:{paid_minor:amount,status:"paid"}}); load(); }
+async function markTaxPaid(id,amount){ await invoke("update_record",{table:"taxes",id,data:{paid_minor:amount,status:"paid"}}); load(); }
+async function importCsv(input,accountId){ const f=input.files[0]; if(!f)return; const n=await invoke("import_csv",{accountId,content:await f.text()}); toast(n+" ✓"); load(); }
+async function exportCsv(){ const lines=["date,kind,scope,category,source,amount,currency,note"];
+ S.transactions.forEach(x=>lines.push([x.date,x.kind,x.scope,x.category,x.source,(x.amount_minor/factor(x.currency)),x.currency,(x.note||"").replace(/,/g," ")].join(",")));
+ S.service_earnings.forEach(x=>lines.push([x.date,"income","pro","service",x.source,(x.amount_minor/100),"USD",""].join(",")));
+ const path=await invoke("export_report",{content:lines.join("\n")}); toast(path); }
+async function backup(){ const path=await window.__TAURI__.dialog.save({defaultPath:"zeno-compta-backup.zcbk"}); if(!path)return;
+ try{ await invoke("backup_create",{password:document.getElementById("bkpass").value,path}); toast(t("saved")); }catch(e){ toast(String(e)); } }
+async function restore(){ const path=await window.__TAURI__.dialog.open({multiple:false}); if(!path)return;
+ try{ await invoke("backup_restore",{password:document.getElementById("bkpass").value,path}); toast(t("saved")); load(); }catch(e){ toast(String(e)); } }
+async function setLock(){ await invoke("set_lock",{password:document.getElementById("lockset").value}); toast(t("saved")); load(); }
+async function removeLock(){ await invoke("set_lock",{password:""}); toast(t("saved")); load(); }
+async function checkUpdate(manual){ try{ const u=await invoke("check_update");
+ if(u.available){ const msg=t("newVer")+": "+u.latest; if(manual){document.getElementById("upd").innerHTML=msg+` <button class="btn primary" onclick='applyUpdate(${JSON.stringify(u.installer_url)},${JSON.stringify(u.sha_url)})'>${t("installNow")}</button>`;}
+   else if(confirm(msg+" — "+t("installNow")+"?")) applyUpdate(u.installer_url,u.sha_url); }
+ else if(manual) document.getElementById("upd").textContent=t("upToDate");
+ }catch(e){ if(manual) toast(String(e)); } }
+async function applyUpdate(installerUrl,shaUrl){ try{ await invoke("apply_update",{installerUrl,shaUrl}); }catch(e){ toast(String(e)); } }
+async function doSync(manual){ try{ await invoke("sync_now"); if(manual)toast(t("synced")); load(); }catch(e){ if(manual)toast(String(e)); } }
+// ---- add modal ----
+let modalSubmit=null;
+function openModal(title,fields,submit){ document.getElementById("mtitle").textContent=title;
+ document.getElementById("mcancel").textContent=t("cancel"); document.getElementById("msave").textContent=t("save");
+ const f=document.getElementById("mform"); f.innerHTML="";
+ fields.forEach(fd=>{ const l=document.createElement("label"); l.textContent=fd.label; f.appendChild(l);
+  let el; if(fd.options){ el=document.createElement("select"); fd.options.forEach(o=>{const op=document.createElement("option");op.value=o[0];op.textContent=o[1];el.appendChild(op);}); }
+  else { el=document.createElement("input"); el.type=fd.type||"text"; if(fd.step)el.step=fd.step; if(fd.value!==undefined)el.value=fd.value; }
+  el.id="f_"+fd.key; f.appendChild(el); });
+ modalSubmit=submit; document.getElementById("modal").classList.add("open"); }
+function closeModal(){ document.getElementById("modal").classList.remove("open"); }
+document.getElementById("mcancel").onclick=closeModal;
+document.getElementById("msave").onclick=async()=>{ try{ await modalSubmit(); closeModal(); toast(t("saved")); load(); }catch(e){ toast(String(e)); } };
+const val=k=>document.getElementById("f_"+k).value;
+const today=()=>new Date().toISOString().slice(0,10);
+async function attachmentName(){ const el=document.getElementById("f_attachment"); if(!el||!el.files||!el.files[0]) return "";
+ const f=el.files[0]; const buf=new Uint8Array(await f.arrayBuffer()); let bin=""; buf.forEach(b=>bin+=String.fromCharCode(b));
+ return await invoke("save_attachment",{name:f.name,base64Data:btoa(bin)}); }
+document.getElementById("addbtn").onclick=()=>{
+ if(screen==="income"||screen==="expenses"){ const kind=screen==="income"?"income":"expense";
+  openModal(t(screen),[
+   {key:"date",label:t("date"),type:"date",value:today()},{key:"source",label:t("source")},{key:"category",label:t("category")},
+   {key:"scope",label:t("scope"),options:[["pro",t("pro")],["personal",t("personal")]]},
+   {key:"amount",label:t("amount"),type:"number",step:"0.001"},{key:"currency",label:t("currency"),options:[["TND","TND"],["USD","USD"]]},
+   {key:"account",label:t("account"),options:[["","—"],...S.accounts.map(a=>[String(a.id),a.name])]},
+   {key:"pending",label:t("pending"),options:[["0","—"],["1","✓"]]},{key:"note",label:t("note")}],
+   async()=>{ const cur=val("currency"); await invoke("add_record",{table:"transactions",data:{kind,scope:val("scope"),category:val("category"),source:val("source"),
+     amount_minor:Math.round(parseFloat(val("amount")||"0")*factor(cur)),currency:cur,date:val("date"),
+     account_id:val("account")?parseInt(val("account")):null,note:val("note"),pending:parseInt(val("pending"))}}); }); }
+ else if(screen==="invoices"){ openModal(t("invoices"),[
+   {key:"direction",label:t("kind"),options:[["issued",t("issued")],["received",t("received")]]},
+   {key:"party",label:t("party")},{key:"number",label:t("number")},{key:"category",label:t("category")},
+   {key:"issue",label:t("date"),type:"date",value:today()},{key:"due",label:t("due"),type:"date"},
+   {key:"amount",label:t("amount"),type:"number",step:"0.001"},{key:"currency",label:t("currency"),options:[["TND","TND"],["USD","USD"]]},
+   {key:"attachment",label:t("attach"),type:"file"}],
+   async()=>{ const cur=val("currency"); await invoke("add_record",{table:"invoices",data:{direction:val("direction"),party:val("party"),number:val("number"),
+     category:val("category"),issue_date:val("issue"),due_date:val("due"),amount_minor:Math.round(parseFloat(val("amount")||"0")*factor(cur)),
+     currency:cur,paid_minor:0,status:"unpaid",attachment:await attachmentName()}}); }); }
+ else if(screen==="bank"){ openModal(t("bank"),[
+   {key:"name",label:t("name")},{key:"type",label:t("type"),options:[["bank","Bank / Banque"],["wallet","Wallet"],["cash","Cash / Espèces"]]},
+   {key:"currency",label:t("currency"),options:[["TND","TND"],["USD","USD"]]},{key:"opening",label:t("opening"),type:"number",step:"0.001",value:"0"}],
+   async()=>{ const cur=val("currency"); await invoke("add_record",{table:"accounts",data:{name:val("name"),type:val("type"),currency:cur,
+     opening_minor:Math.round(parseFloat(val("opening")||"0")*factor(cur))}}); }); }
+ else if(screen==="taxes"){ openModal(t("taxes"),[
+   {key:"name",label:t("name")},{key:"year",label:t("year"),type:"number",value:new Date().getFullYear()},
+   {key:"deadline",label:t("deadline"),type:"date"},{key:"amount",label:t("amount"),type:"number",step:"0.001"},
+   {key:"currency",label:t("currency"),options:[["TND","TND"],["USD","USD"]]},{key:"attachment",label:t("attach"),type:"file"},{key:"note",label:t("note")}],
+   async()=>{ const cur=val("currency"); await invoke("add_record",{table:"taxes",data:{name:val("name"),year:parseInt(val("year")||"0"),
+     amount_minor:Math.round(parseFloat(val("amount")||"0")*factor(cur)),currency:cur,deadline:val("deadline"),paid_minor:0,status:"unpaid",
+     attachment:await attachmentName(),note:val("note")}}); }); }
+ else { screen="income"; render(); document.getElementById("addbtn").click(); }
+};
+document.getElementById("lang").onchange=async e=>{ lang=e.target.value; await invoke("set_setting",{k:"lang",v:lang}); render(); };
+document.getElementById("cur").onchange=async e=>{ displayCur=e.target.value; await invoke("set_setting",{k:"currency",v:displayCur}); render(); };
+document.getElementById("theme").onclick=async()=>{ theme=theme==="dark"?"light":"dark"; await invoke("set_setting",{k:"theme",v:theme}); render(); };
+document.getElementById("syncbtn").onclick=()=>doSync(true);
+(async()=>{ await load();
+ if(S.has_lock){ document.getElementById("locklabel").textContent=t("password"); document.getElementById("unlock").textContent=t("unlock");
+  document.getElementById("lock").style.display="flex";
+  document.getElementById("unlock").onclick=async()=>{ const ok=await invoke("verify_lock",{password:document.getElementById("lockpass").value});
+   if(ok) document.getElementById("lock").style.display="none"; else toast(t("wrong")); }; }
+ doSync(false); checkUpdate(false);
+})();
+</script></body></html>
